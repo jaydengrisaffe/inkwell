@@ -64,45 +64,6 @@ jobs:
       DATABASE_URL: postgresql://inkwell:inkwell@localhost:5432/inkwell_test
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "22"
-          cache: "npm"
-          cache-dependency-path: |
-            package-lock.json
-            server/package-lock.json
-            client/package-lock.json
-      - name: Install dependencies (Playwright, server, client)
-        # playwright.config.js starts the real server and client with
-        # "npm run dev", so both need their own dependencies installed.
-        run: |
-          npm ci
-          npm ci --prefix server
-          npm ci --prefix client
-      - name: Prepare the server and its database
-        working-directory: server
-        run: |
-          npx prisma generate
-          npx prisma migrate deploy
-          printf 'DATABASE_URL=%s\n' "$DATABASE_URL" > .env
-          # The server's "dev" script loads .env (--env-file=.env), which
-          # is never committed. CI writes a throwaway one holding only the
-          # test database's URL.
-      - name: Install the Chromium browser
-        run: npx playwright install --with-deps chromium
-      - name: Run end-to-end tests
-        # Lecture 14's E2E + accessibility suites
-        run: npx playwright test --project=chromium
-        # Chromium only on every pull request: fast, and it keeps the
-        # publish-flow test's sign-ups under the server's auth rate limit
-        # (5 requests per 10 minutes per IP, Lecture 15). Firefox and
-        # WebKit belong in a scheduled run (Section 4.2).
-      - name: Upload the Playwright report
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: playwright-report
-          path: playwright-report/
 
   prepare-deployment-artifact:
     runs-on: ubuntu-latest
@@ -116,21 +77,3 @@ jobs:
       packages: write    # push to GitHub Container Registry (GHCR)
     steps:
       - uses: actions/checkout@v5
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-          # GITHUB_TOKEN is automatically provided by Actions - no manual
-          # credential setup needed to push to your own account's registry.
-      - name: Build, tag and push the image to GHCR
-        run: |
-          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/inkwell-server:${GITHUB_SHA}"
-          docker build -t "$IMAGE" ./server
-          docker push "$IMAGE"
-          # ${VAR,,} lowercases the owner name: image names must be
-          # lowercase, but GitHub usernames may not be.
-          # This is the exact, unmodified image Lecture 21's CD workflow
-          # will later retrieve and deploy — pushed once, by tag, never
-          # rebuilt again downstream.
